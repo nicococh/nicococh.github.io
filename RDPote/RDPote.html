@@ -1,6 +1,6 @@
 <!DOCTYPE html> 
 
-<!-- Version 23nov casse Dico-->
+<!-- Version 30 nov lead-->
 <html lang="fr">
 <head>
 <meta name="robots" content="noindex, nofollow" charset="utf-8"/>
@@ -2513,6 +2513,7 @@ function corrigerTypo() {
   const lignesACouleurTypo = [];
   const BLEU_MARINE_TYPO = '#003087';
   const BLEU_CIEL_TYPO = '#4C84FB';
+  const TURQUOISE_TYPO = '#0E7F95';
 
   for (let i = 0; i < lignesTypo.length; i++) {
     const texteLigneTypo = lignesTypo[i].trim();
@@ -2531,6 +2532,8 @@ function corrigerTypo() {
       texteLigneTypo === 'ET AUSSI…'
     ) {
       couleurTypo = BLEU_CIEL_TYPO;
+    } else if (texteLigneTypo.startsWith('PARIS,')) {
+      couleurTypo = TURQUOISE_TYPO;
     }
 
     if (couleurTypo) {
@@ -2586,6 +2589,7 @@ function corrigerTypo() {
 function appliquerCouleursRubriques() {
   const BLEU_MARINE = '#003087';
   const BLEU_CIEL = '#4C84FB';
+  const TURQUOISE = '#0E7F95';
   const CLASSE_COULEUR_RUBRIQUE = 'rdpote-rubrique-couleur';
 
   // On retire uniquement les spans créés par cette fonction.
@@ -2615,6 +2619,8 @@ function appliquerCouleursRubriques() {
       texte === 'ET AUSSI...'
     ) {
       couleur = BLEU_CIEL;
+    } else if (texte.startsWith('PARIS,')) {
+      couleur = TURQUOISE;
     }
 
     if (couleur) {
