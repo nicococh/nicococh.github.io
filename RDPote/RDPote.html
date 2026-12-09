@@ -1,6 +1,6 @@
 <!DOCTYPE html> 
 
-<!-- Version 30 nov lead-->
+<!-- Version 9 dec selection-->
 <html lang="fr">
 <head>
 <meta name="robots" content="noindex, nofollow" charset="utf-8"/>
@@ -5745,10 +5745,20 @@ mettreAJourBoutons();
     }
 
     try {
+      // Sens de la sélection (de droite à gauche = "à l'envers") : il faut
+      // le conserver, sinon Maj+flèches se comporte autrement après une
+      // mise à jour distante.
+      const aEnvers = !range.collapsed &&
+        sel.focusNode === range.startContainer &&
+        sel.focusOffset === range.startOffset &&
+        !(sel.anchorNode === range.startContainer &&
+          sel.anchorOffset === range.startOffset);
+
       return {
         start: positionTexteDepuisNoeud(range.startContainer, range.startOffset),
         end: positionTexteDepuisNoeud(range.endContainer, range.endOffset),
-        collapsed: range.collapsed
+        collapsed: range.collapsed,
+        backward: aEnvers
       };
     } catch (e) {
       return null;
@@ -5767,20 +5777,37 @@ mettreAJourBoutons();
     const debut = trouverPositionTexte(a);
     const fin = (saved.collapsed || a === b) ? debut : trouverPositionTexte(b);
 
-    if (!debut || !debut.node || !fin || !fin.node) return;
+    if (!debut || !debut.node || !fin || !fin.node) return false;
 
     try {
-      const range = document.createRange();
-      range.setStart(debut.node, debut.offset);
-      range.setEnd(fin.node, fin.offset);
-
       const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
+
+      if (saved.backward && !saved.collapsed && a !== b &&
+          typeof sel.setBaseAndExtent === 'function') {
+        // Sélection "à l'envers" : l'ancre est à la fin, le curseur au début.
+        sel.setBaseAndExtent(fin.node, fin.offset, debut.node, debut.offset);
+      } else {
+        const range = document.createRange();
+        range.setStart(debut.node, debut.offset);
+        range.setEnd(fin.node, fin.offset);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      return true;
     } catch (e) {
       // The DOM may have changed again between the remote update and
       // restoration; in that case leave the browser's current selection.
+      return false;
     }
+  }
+
+  // Vrai si, après restauration, une sélection (non réduite) attendue a
+  // bien été rétablie dans l'éditeur.
+  function crdtSelectionRetablie(editor, saved) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return false;
+    if (saved && !saved.collapsed && sel.isCollapsed) return false;
+    return true;
   }
 
   // Sauvegarde la position du curseur LOCAL (celui de l'utilisateur qui lit
@@ -5796,16 +5823,25 @@ mettreAJourBoutons();
     const offsets = crdtGetSelectionOffsets(editor);
     if (!offsets || offsets.start == null || offsets.end == null) return null;
 
-    const startRel = encoderPositionRelativeYjs(offsets.start);
+    // Curseur simple : ancré au caractère qui PRÉCÈDE (assoc = -1).
+    // Sélection : le début est ancré au caractère qui SUIT (assoc = 0), la
+    // fin à celui qui PRÉCÈDE (assoc = -1). Ainsi, un texte inséré par un
+    // autre utilisateur exactement à une extrémité de la sélection reste
+    // à l'extérieur de celle-ci au lieu de s'y glisser.
+    const startRel = encoderPositionRelativeYjs(
+      offsets.start,
+      offsets.collapsed ? -1 : 0
+    );
 
     return {
       startAbs: offsets.start,
       endAbs: offsets.end,
       collapsed: offsets.collapsed,
+      backward: offsets.backward,
       startRel: startRel,
       endRel: offsets.collapsed
         ? startRel
-        : encoderPositionRelativeYjs(offsets.end)
+        : encoderPositionRelativeYjs(offsets.end, -1)
     };
   }
 
@@ -5827,8 +5863,23 @@ mettreAJourBoutons();
     crdtRestoreSelectionOffsets(editor, {
       start: start,
       end: end,
-      collapsed: saved.collapsed
+      collapsed: saved.collapsed,
+      backward: saved.backward
     });
+
+    // Filet de sécurité : si la sélection n'a pas pu être rétablie (position
+    // relative non résolue, DOM modifié entre-temps...), on retente avec les
+    // positions absolues d'avant la mise à jour, plutôt que de laisser le
+    // navigateur réduire la sélection à un simple curseur.
+    if (!crdtSelectionRetablie(editor, saved)) {
+      const max = extraireTexteAvecSauts(editor).length;
+      crdtRestoreSelectionOffsets(editor, {
+        start: Math.min(saved.startAbs, max),
+        end: Math.min(saved.endAbs, max),
+        collapsed: saved.collapsed,
+        backward: saved.backward
+      });
+    }
   }
 
   // Applique l'état CRDT courant à l'éditeur après une mise à jour distante,
@@ -6631,7 +6682,8 @@ mettreAJourBoutons();
   // du texte exactement à cet endroit (ex. deux collages simultanés au même
   // point), le curseur reste juste après le texte de son propriétaire au
   // lieu de sauter après le texte de l'autre.
-  function encoderPositionRelativeYjs(position) {
+  function encoderPositionRelativeYjs(position, assoc) {
+    if (assoc !== 0 && assoc !== 1) assoc = -1;
     if (!crdtText || !window.Y ||
         typeof Y.createRelativePositionFromTypeIndex !== 'function') {
       return null;
@@ -6644,7 +6696,7 @@ mettreAJourBoutons();
       const rel = Y.createRelativePositionFromTypeIndex(
         crdtText,
         Math.max(0, Math.min(index, crdtText.length)),
-        -1
+        assoc
       );
       return Array.from(Y.encodeRelativePosition(rel));
     } catch (error) {
