@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rubricolo</title>
+<meta name="claude:search" content="Rubricolo insère les noms de rubriques dans le code HTML d’un article. On colle le code, on clique sur le bouton et le nouveau code est copié dans le presse-papiers. Titre aux couleurs de l’arc-en-ciel.">
+<style>
+:root{color-scheme:light;--fond:#f7f8fc;--champ:#fff;--texte:#1d2233;--bord:#b9bfd3;--action:#3d35b8;--sur:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--fond:#161925;--champ:#20243a;--texte:#e9ebf5;--bord:#4a5070;--action:#a9a3ff;--sur:#161925}}
+:root[data-theme="dark"]{color-scheme:dark;--fond:#161925;--champ:#20243a;--texte:#e9ebf5;--bord:#4a5070;--action:#a9a3ff;--sur:#161925}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 system-ui,sans-serif}
+main{max-width:46rem;margin:auto;padding:1.5rem 1rem}
+h1{margin:0;text-align:center;font:900 clamp(2.8rem,12vw,4.8rem)/1.1 "Trebuchet MS",system-ui,sans-serif}
+h1 span:nth-child(1){color:#e53935}h1 span:nth-child(2){color:#f4731c}h1 span:nth-child(3){color:#e0a800}
+h1 span:nth-child(4){color:#43a047}h1 span:nth-child(5){color:#00a3a3}h1 span:nth-child(6){color:#1e88e5}
+h1 span:nth-child(7){color:#4f5bd5}h1 span:nth-child(8){color:#8e44c9}h1 span:nth-child(9){color:#d6338a}
+.aide{font-size:.9rem;margin:.75rem 0 1.5rem}
+label{display:block;font-weight:600;margin:1rem 0 .35rem}
+textarea{width:100%;height:13rem;padding:.7rem;border:1px solid var(--bord);border-radius:6px;background:var(--champ);color:var(--texte);font:13px/1.4 ui-monospace,Consolas,monospace}
+button{margin-top:.75rem;padding:.7rem 1.2rem;border:0;border-radius:6px;background:var(--action);color:var(--sur);font:600 1rem system-ui,sans-serif;cursor:pointer}
+:focus-visible{outline:3px solid var(--action);outline-offset:2px}
+#etat{font-weight:600;min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+<h1 aria-label="Rubricolo"><span>R</span><span>u</span><span>b</span><span>r</span><span>i</span><span>c</span><span>o</span><span>l</span><span>o</span></h1>
+<p class="aide">Prendre le code HTML de l’article dans le menu Source de Swyp, le copier-coller dans Rubricolo. Vider le code dans Swyp et coller à la place le code qui est dans le presse-papiers. Sortir de Source, vérifier que tout est OK et sauvegarder.</p>
+
+<label for="entree">Code HTML de l’article</label>
+<textarea id="entree" spellcheck="false" placeholder="Coller ici le code copié depuis Swyp"></textarea>
+<button type="button" id="generer">Générer et copier</button>
+<p id="etat" role="status"></p>
+
+<label for="sortie">Nouveau code</label>
+<textarea id="sortie" spellcheck="false" readonly></textarea>
+</main>
+<script>
+const RUBRIQUES = {
+  field_LQ18676262C: "RÉSUMÉ",
+  field_LQ18676270C: "GENERAL",
+  field_LQ18677095C: "GOUVERNANCE",
+  field_LQ18676821C: "PROJET GHT",
+  field_LQ18676964C: "FINANCES GHT",
+  field_LQ18677006C: "FONCTIONS",
+  field_LQ18677015C: "CERTIFICATION",
+  field_LQ18677034C: "INVESTISSEMENTS GHT",
+  field_LQ35355175C: "DEVELOPPEMENT_DURABLE",
+  field_LQ18676357C: "SOURCES",
+  field_LQ18676358C: "COMMENTAIRE"
+};
+
+// Vrai si le paragraphe placé juste avant la position commence par <p>
+function dejaTitre(code, position) {
+  const avant = code.slice(0, position).trimEnd().toLowerCase();
+  if (!avant.endsWith("</p>")) return false;
+  const debuts = [...avant.matchAll(/<p(?=[\s>])/g)];
+  return debuts.length > 0 && avant.startsWith("<p>", debuts[debuts.length - 1].index);
+}
+
+function transformer(code) {
+  let ajouts = 0;
+  const resultat = code.replace(/<div\s+class\s*=\s*"([^"]*)"/gi, (balise, classes, position) => {
+    const classe = classes.split(/\s+/).find(c => Object.hasOwn(RUBRIQUES, c));
+    if (!classe || dejaTitre(code, position)) return balise;
+    ajouts++;
+    return "<p><b>" + RUBRIQUES[classe] + "</b></p>\n" + balise;
+  });
+  return { resultat, ajouts };
+}
+
+async function copier(texte, zone) {
+  try {
+    await navigator.clipboard.writeText(texte);
+    return true;
+  } catch (e) {
+    zone.focus();
+    zone.select();
+    try { return document.execCommand("copy"); } catch (e2) { return false; }
+  }
+}
+
+const entree = document.getElementById("entree");
+const sortie = document.getElementById("sortie");
+const etat = document.getElementById("etat");
+
+document.getElementById("generer").addEventListener("click", async () => {
+  if (!entree.value.trim()) {
+    sortie.value = "";
+    etat.textContent = "Collez d’abord le code HTML de l’article.";
+    return;
+  }
+  const { resultat, ajouts } = transformer(entree.value);
+  sortie.value = resultat;
+  const ok = await copier(resultat, sortie);
+  etat.textContent = "Rubriques ajoutées : " + ajouts + ". " +
+    (ok ? "Le nouveau code est dans le presse-papiers."
+        : "La copie automatique a échoué : sélectionnez le nouveau code et faites Ctrl+C.");
+});
+entree.addEventListener("input", () => { sortie.value = ""; etat.textContent = ""; });
+</script>
+</body>
+</html>
