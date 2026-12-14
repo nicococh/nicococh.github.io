@@ -1,6 +1,6 @@
 <!DOCTYPE html> 
 
-<!-- Version 9 dec selection-->
+<!-- Version 14 dec ctrl Z et Y -->
 <html lang="fr">
 <head>
 <meta name="robots" content="noindex, nofollow" charset="utf-8"/>
@@ -2208,9 +2208,16 @@ function etatActuel() {
   };
 }
 
+// En mode partagé, l'annulation est gérée par Yjs (uniquement MES saisies).
+// Les piles de "photos" ci-dessous ne servent que si Yjs n'est pas actif.
+function annulationPartageeActive() {
+  return !!(window.RDPoteUndo && window.RDPoteUndo.actif());
+}
+
 function mettreAJourBoutons() {
-  undoBtn.disabled = undoStack.length === 0;
-  redoBtn.disabled = redoStack.length === 0;
+  const partage = annulationPartageeActive();
+  undoBtn.disabled = partage ? !window.RDPoteUndo.peutAnnuler() : undoStack.length === 0;
+  redoBtn.disabled = partage ? !window.RDPoteUndo.peutRetablir() : redoStack.length === 0;
 }
 
 function empilerUndo(etat) {
@@ -2230,6 +2237,14 @@ function terminerGroupe() {
 }
 
 function annuler() {
+  if (annulationPartageeActive()) {
+    const fait = window.RDPoteUndo.annuler();
+    status.textContent = fait ? "Ta dernière action est annulée." : "Rien à annuler.";
+    masquerBulle();
+    editor.focus();
+    if (fait) sauvegarder();
+    return;
+  }
   if (undoStack.length === 0) {
     status.textContent = "Rien à annuler.";
     return;
@@ -2254,6 +2269,14 @@ function annuler() {
 }
 
 function retablir() {
+  if (annulationPartageeActive()) {
+    const fait = window.RDPoteUndo.retablir();
+    status.textContent = fait ? "Ton action est rétablie." : "Rien à rétablir.";
+    masquerBulle();
+    editor.focus();
+    if (fait) sauvegarder();
+    return;
+  }
   if (redoStack.length === 0) {
     status.textContent = "Rien à rétablir.";
     return;
@@ -2282,7 +2305,13 @@ redoBtn.addEventListener('click', retablir);
 
 // Capture l'état AVANT chaque modification déclenchée par l'utilisateur
 // (frappe, collage, glisser-déposer, correction orthographique, etc.)
-editor.addEventListener('beforeinput', function() {
+editor.addEventListener('beforeinput', function(e) {
+  // Annuler / Rétablir lancés depuis un menu du navigateur
+  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+    e.preventDefault();
+    if (e.inputType === 'historyUndo') annuler(); else retablir();
+    return;
+  }
   if (!groupeEnCours) {
     empilerUndo(etatActuel());
     groupeEnCours = true;
@@ -5963,6 +5992,77 @@ mettreAJourBoutons();
     crdtLastHtml = html;
   }
 
+  // --- Annuler / rétablir limité à MES modifications -----------------------
+  let crdtUndoManager = null;
+
+  function crdtCreerAnnulation() {
+    crdtUndoManager = new Y.UndoManager(crdtText, {
+      trackedOrigins: new Set(['editor-local']),
+      captureTimeout: 500
+    });
+    ['stack-item-added', 'stack-item-popped', 'stack-cleared'].forEach(function(nom) {
+      crdtUndoManager.on(nom, mettreAJourBoutons);
+    });
+  }
+
+  function crdtAnnulerOuRetablir(action) {
+    const editor = getEditor();
+    if (!editor) return false;
+
+    const ancienTexte = extraireTexteAvecSauts(editor);
+
+    // Repère l'endroit modifié, à sa position actuelle (donc après les
+    // éventuels ajouts de l'autre utilisateur), pour y placer le curseur.
+    let indexModifie = null;
+    function observer(evenement) {
+      let i = 0;
+      evenement.delta.forEach(function(d) {
+        if (d.retain) i += d.retain;
+        else if (d.insert) { i += d.insert.length; indexModifie = i; }
+        else if (d.delete) indexModifie = i;
+      });
+    }
+
+    crdtText.observe(observer);
+    let element = null;
+    try {
+      element = crdtUndoManager[action]();
+    } finally {
+      crdtText.unobserve(observer);
+    }
+    if (!element) return false;
+
+    // La diffusion aux autres est faite par l'observateur 'update' du Y.Doc.
+    crdtAfficherMiseAJourDistante(ancienTexte, null);
+
+    if (indexModifie !== null) {
+      const position = crdtPositionDepuisIndexHtml(indexModifie);
+      crdtRestoreSelectionOffsets(editor, {
+        start: position, end: position, collapsed: true, backward: false
+      });
+    }
+
+    // Prévient les autres traitements (sauvegarde, caractères invisibles...)
+    // sans réenregistrer ce changement comme une nouvelle saisie.
+    crdtApplyingRemote = true;
+    try {
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    } finally {
+      crdtApplyingRemote = false;
+    }
+    return true;
+  }
+
+  window.RDPoteUndo = {
+    actif: function() {
+      return !!(crdtReady && crdtUndoManager && crdtDoc && crdtUndoManager.doc === crdtDoc);
+    },
+    peutAnnuler: function() { return crdtUndoManager.undoStack.length > 0; },
+    peutRetablir: function() { return crdtUndoManager.redoStack.length > 0; },
+    annuler: function() { return crdtAnnulerOuRetablir('undo'); },
+    retablir: function() { return crdtAnnulerOuRetablir('redo'); }
+  };
+
   function crdtCurrentHtml() {
     return crdtText ? crdtText.toString() : '';
   }
@@ -6402,6 +6502,7 @@ mettreAJourBoutons();
 
     crdtDoc = new Y.Doc();
     crdtText = crdtDoc.getText('html');
+    crdtCreerAnnulation();
 
     await crdtOpenIndexedDB();
 
