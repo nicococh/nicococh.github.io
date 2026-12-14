@@ -1,6 +1,6 @@
 <!DOCTYPE html> 
 
-<!-- Version 14 dec selec visible-->
+<!-- Version 9 dec selection-->
 <html lang="fr">
 <head>
 <meta name="robots" content="noindex, nofollow" charset="utf-8"/>
@@ -4796,18 +4796,23 @@ mettreAJourBoutons();
   }
 
   async function appliquerVersionDistante() {
-    const data = remoteUpdatePending;
-    if (!data) return;
+    if (!remoteUpdatePending || remoteUpdateApplyBtn.disabled) return;
 
     const editor = getEditor();
     if (!editor) return;
 
+    // Pas de second clic (ni de choix contraire) pendant la lecture.
+    remoteUpdateApplyBtn.disabled = true;
+    remoteUpdateKeepBtn.disabled = true;
+
     try {
-      // On passe par le chemin CRDT existant : aucune modification n'est
-      // apportée à la logique de curseurs.
-      if (typeof crdtApplyHtmlToEditor === 'function' && window.RDPoteSupabaseUser) {
-        crdtApplyHtmlToEditor(data.contenu_html || '');
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      // On relit la base AU MOMENT DU CLIC : l'aperçu de la fenêtre peut
+      // dater, si l'autre utilisateur a continué à écrire entre-temps.
+      // En cas d'échec, rien n'est modifié et la fenêtre reste ouverte.
+      const data = await fetchRemoteDocumentMetadata();
+
+      if (crdtReady && crdtText && window.RDPoteSupabaseUser) {
+        crdtRemplacerDocument(data.contenu_html || '');
         crdtSaveLocalState();
       } else {
         editor.innerHTML = data.contenu_html || '';
@@ -4824,6 +4829,9 @@ mettreAJourBoutons();
     } catch (error) {
       console.error('Impossible de récupérer la version Supabase :', error);
       setSyncStatus('Impossible de récupérer la version Supabase', '#a33');
+    } finally {
+      remoteUpdateApplyBtn.disabled = false;
+      remoteUpdateKeepBtn.disabled = false;
     }
   }
 
@@ -6067,6 +6075,45 @@ mettreAJourBoutons();
     annuler: function() { return crdtAnnulerOuRetablir('undo'); },
     retablir: function() { return crdtAnnulerOuRetablir('redo'); }
   };
+
+  // Remplace le document PARTAGÉ (donc chez tout le monde) par ce HTML.
+  function crdtRemplacerDocument(html) {
+    const editor = getEditor();
+    if (!editor) return;
+
+    const actuel = crdtCurrentHtml();
+    const curseur = crdtSauvegarderPositionCurseurLocal(editor);
+    const ancienTexte = extraireTexteAvecSauts(editor);
+
+    // On ne réécrit que la partie qui diffère.
+    let debut = 0;
+    while (debut < actuel.length && debut < html.length &&
+           actuel[debut] === html[debut]) debut++;
+    let finActuel = actuel.length;
+    let finHtml = html.length;
+    while (finActuel > debut && finHtml > debut &&
+           actuel[finActuel - 1] === html[finHtml - 1]) {
+      finActuel--;
+      finHtml--;
+    }
+
+    // Une étape d'annulation à part : Ctrl+Z annule la récupération seule.
+    crdtUndoManager.stopCapturing();
+    crdtDoc.transact(function() {
+      if (finActuel > debut) crdtText.delete(debut, finActuel - debut);
+      if (finHtml > debut) crdtText.insert(debut, html.slice(debut, finHtml));
+    }, 'editor-local');
+    crdtUndoManager.stopCapturing();
+
+    crdtAfficherMiseAJourDistante(ancienTexte, curseur);
+
+    crdtApplyingRemote = true;
+    try {
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    } finally {
+      crdtApplyingRemote = false;
+    }
+  }
 
   function crdtCurrentHtml() {
     return crdtText ? crdtText.toString() : '';
