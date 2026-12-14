@@ -1,6 +1,6 @@
 <!DOCTYPE html> 
 
-<!-- Version 14 dec ctrl Z et Y -->
+<!-- Version 14 dec selec visible-->
 <html lang="fr">
 <head>
 <meta name="robots" content="noindex, nofollow" charset="utf-8"/>
@@ -83,6 +83,11 @@ Saisi
   #editor:focus {
     border-color: #8aa4d6;
   }
+  /* Sélection des autres utilisateurs */
+  ::highlight(selection-distante) {
+    background-color: rgba(90, 170, 255, 0.35);
+  }
+
   #remoteCursors {
     position: absolute;
     inset: 0;
@@ -6826,6 +6831,66 @@ mettreAJourBoutons();
     }
   }
 
+  // Surligne les sélections des autres sans toucher au contenu de l'éditeur
+  // (CSS Custom Highlight API) : rien n'est donc enregistré ni synchronisé.
+  function surlignerSelectionsDistantes() {
+    if (!window.CSS || !CSS.highlights || typeof Highlight !== 'function') return;
+
+    const editor = getEditor();
+    const plages = [];
+
+    remoteCursors.forEach(function(entry) {
+      const sel = entry.selection;
+      if (!editor || !entry.active || !sel) return;
+
+      // Les positions Yjs suivent le texte si quelqu'un écrit avant.
+      let debut = decoderPositionRelativeYjs(sel.startRel);
+      let fin = decoderPositionRelativeYjs(sel.endRel);
+      if (debut == null) debut = sel.start;
+      if (fin == null) fin = sel.end;
+      if (!(fin > debut)) return;
+
+      const a = trouverPositionTexte(debut);
+      const b = trouverPositionTexte(fin);
+      if (!a || !a.node || !b || !b.node) return;
+
+      try {
+        const range = document.createRange();
+        range.setStart(a.node, a.offset);
+        range.setEnd(b.node, b.offset);
+        plages.push(range);
+      } catch (error) {
+        console.warn('Sélection distante :', error);
+      }
+    });
+
+    if (plages.length) {
+      CSS.highlights.set('selection-distante', new Highlight(...plages));
+    } else {
+      CSS.highlights.delete('selection-distante');
+    }
+  }
+
+  function lireSelectionLocale() {
+    const editor = getEditor();
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0) return null;
+
+    const range = selection.getRangeAt(0);
+    if (range.collapsed || !editor.contains(range.startContainer) ||
+        !editor.contains(range.endContainer)) return null;
+
+    const start = positionTexteDepuisNoeud(range.startContainer, range.startOffset);
+    const end = positionTexteDepuisNoeud(range.endContainer, range.endOffset);
+
+    return {
+      start: start,
+      end: end,
+      startRel: encoderPositionRelativeYjs(start, 0),
+      endRel: encoderPositionRelativeYjs(end, -1)
+    };
+  }
+
   function lireCurseurLocal() {
     const editor = getEditor();
     const selection = window.getSelection();
@@ -6864,7 +6929,8 @@ mettreAJourBoutons();
           'Utilisateur',
         position: cursor.position,
         relativePosition: encoderPositionRelativeYjs(cursor.position),
-        active: cursor.active
+        active: cursor.active,
+        selection: lireSelectionLocale()
       }
     });
   }
@@ -6892,9 +6958,11 @@ mettreAJourBoutons();
     const entry = remoteCursors.get(sessionId);
     if (entry && entry.el) entry.el.remove();
     remoteCursors.delete(sessionId);
+    surlignerSelectionsDistantes();
   }
 
   function dessinerCurseurDistant(sessionId) {
+    surlignerSelectionsDistantes();
     const entry = remoteCursors.get(sessionId);
     const editor = getEditor();
 
@@ -7129,6 +7197,7 @@ mettreAJourBoutons();
                 : (previous.position || 0)),
           relativePosition: payload.relativePosition || previous.relativePosition || null,
           active: true,
+          selection: payload.selection || null,
           username: payload.username || previous.username || 'Utilisateur',
           el: previous.el || null,
           dot: previous.dot || null,
@@ -7215,6 +7284,7 @@ mettreAJourBoutons();
       if (entry.el) entry.el.remove();
     });
     remoteCursors.clear();
+    surlignerSelectionsDistantes();
 
     if (connectedUsersEl) connectedUsersEl.innerHTML = '';
   }
@@ -7270,6 +7340,7 @@ mettreAJourBoutons();
       if (entry.el) entry.el.remove();
     });
     remoteCursors.clear();
+    surlignerSelectionsDistantes();
 
     const loginOverlay = document.getElementById('loginOverlay');
     if (loginOverlay) loginOverlay.style.display = 'flex';
