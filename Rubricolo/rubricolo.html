@@ -69,7 +69,7 @@ function dejaTitre(code, position) {
   const avant = code.slice(0, position).trimEnd().toLowerCase();
   if (!avant.endsWith("</p>")) return false;
   const debuts = [...avant.matchAll(/<p(?=[\s>])/g)];
-  return debuts.length > 0 && avant.startsWith("<p>", debuts[debuts.length - 1].index);
+  return debuts.length > 0;
 }
 
 function transformer(code) {
