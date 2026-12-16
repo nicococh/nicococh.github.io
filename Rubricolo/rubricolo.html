@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rubricolo</title>
-<meta name="claude:search" content="Rubricolo insère les noms de rubriques dans le code HTML d’un article. On colle le code, on clique sur le bouton et le nouveau code est copié dans le presse-papiers. Titre aux couleurs de l’arc-en-ciel.">
+<meta name="claude:search" content="Rubricolo insère les noms de rubriques dans le code HTML d’un article">
 <style>
 :root{color-scheme:light;--fond:#f7f8fc;--champ:#fff;--texte:#1d2233;--bord:#b9bfd3;--action:#3d35b8;--sur:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--fond:#161925;--champ:#20243a;--texte:#e9ebf5;--bord:#4a5070;--action:#a9a3ff;--sur:#161925}}
@@ -64,7 +64,7 @@ field_LQ35355175C: "DEVELOPPEMENT_DURABLE",
 field_LQ18676356C: "ENVIRONNEMENT"
 };
 
-// Vrai si le paragraphe placé juste avant la position commence par <p>
+// Vrai si le paragraphe placé juste avant la position commence par <p
 function dejaTitre(code, position) {
   const avant = code.slice(0, position).trimEnd().toLowerCase();
   if (!avant.endsWith("</p>")) return false;
